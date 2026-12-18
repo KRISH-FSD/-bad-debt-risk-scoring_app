@@ -1,0 +1,13 @@
+models/customers.csv.gz
+*.csv
+*.csv.gz
+*.xlsx
+*.xlsm
+frontend/node_modules/
+frontend/.vite/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+.env
+.DS_Store
+Thumbs.db
