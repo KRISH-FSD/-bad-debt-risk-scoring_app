@@ -1,6 +1,6 @@
 {
-  "model_name": "Tuned LGBM (Top 50, Sigmoid Cal)",
-  "num_features": 50,
+  "model_name": "CatBoost",
+  "num_features": "50+",
   "selected_features": [
     "SCORE_CR22",
     "RISK_SCORE",
