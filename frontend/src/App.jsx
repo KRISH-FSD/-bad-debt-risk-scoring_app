@@ -764,8 +764,8 @@ export default function App() {
             <button
               type="button"
               className={`side-rail-btn ${showManualModal ? 'active' : ''}`}
-              data-tooltip="Manual Feature Entry"
-              aria-label="Manual Feature Entry"
+              data-tooltip="Manual entry"
+              aria-label="Manual entry"
               onClick={() => {
                 setManualQuery('')
                 setShowManualModal(true)
@@ -1133,16 +1133,6 @@ export default function App() {
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="mobile-manual-link"
-                  onClick={() => {
-                    setManualQuery('')
-                    setShowManualModal(true)
-                  }}
-                >
-                  Manual entry +
-                </button>
               </div>
 
               <form className="search-pill-form" onSubmit={handleFormSubmit}>
@@ -1174,19 +1164,6 @@ export default function App() {
                   <span>{errorMsg}</span>
                 </div>
               )}
-
-              <div className="desktop-manual-btn-wrap" style={{ marginTop: 12 }}>
-                <button
-                  type="button"
-                  className="btn-pill btn-cream-outline"
-                  onClick={() => {
-                    setManualQuery('')
-                    setShowManualModal(true)
-                  }}
-                >
-                  Manual Feature Entry +
-                </button>
-              </div>
             </section>
 
             {/* Card 2: Customer Dataset */}
@@ -1252,29 +1229,44 @@ export default function App() {
                   </div>
                 </div>
               ) : !(dataset && dataset.total_customers > 0) ? (
-                <div
-                  className={`dataset-drop-compact ${dragging ? 'dragging' : ''}`}
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    setDragging(true)
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    setDragging(false)
-                    handleFileUpload(e.dataTransfer.files?.[0])
-                  }}
-                >
-                  <div className="dataset-drop-title">
-                    {loadingUpload
-                      ? 'Processing & scoring uploaded dataset...'
-                      : 'Drop .csv.gz / .csv / .xlsx here, or click to browse'}
+                <>
+                  <div
+                    className={`dataset-drop-compact is-attention ${dragging ? 'dragging' : ''}`}
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setDragging(true)
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setDragging(false)
+                      handleFileUpload(e.dataTransfer.files?.[0])
+                    }}
+                  >
+                    <div className="drop-icon-pill" aria-hidden="true">
+                      <UploadCloud size={17} />
+                    </div>
+                    <div className="dataset-drop-title">
+                      Drop .csv.gz / .csv / .xlsx here, or click to browse
+                    </div>
+                    <div className="dataset-drop-sub">
+                      Supports prebuilt 50-feature files, raw bureau datasets, or Customer ID lists
+                    </div>
                   </div>
-                  <div className="dataset-drop-sub">
-                    Supports prebuilt 50-feature files, raw bureau datasets, or Customer ID lists
-                  </div>
-                </div>
+
+                  <button
+                    type="button"
+                    className="btn-pill btn-manual-cta"
+                    onClick={() => {
+                      setManualQuery('')
+                      setShowManualModal(true)
+                    }}
+                  >
+                    <SlidersHorizontal size={15} />
+                    <span>Manual entry +</span>
+                  </button>
+                </>
               ) : (
                 <>
                   <div className="dataset-trio">
@@ -1330,6 +1322,17 @@ export default function App() {
                         Top Risk Customers
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="btn-pill btn-cream-outline"
+                      onClick={() => {
+                        setManualQuery('')
+                        setShowManualModal(true)
+                      }}
+                    >
+                      <SlidersHorizontal size={14} />
+                      Manual entry +
+                    </button>
                     <button
                       type="button"
                       className="btn-pill btn-danger-soft"
