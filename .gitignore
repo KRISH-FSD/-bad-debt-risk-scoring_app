@@ -1,6 +1,7 @@
 models/customers.csv.gz
 *.csv
 *.csv.gz
+!test_dataset/unseen_test_full_13774.csv
 *.xlsx
 *.xlsm
 frontend/node_modules/

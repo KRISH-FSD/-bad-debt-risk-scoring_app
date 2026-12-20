@@ -136,7 +136,10 @@ class ActiveState:
 
 
 def _load_default_dataset_state() -> ActiveState | None:
+    test_dataset_dir = APP_ROOT / "test_dataset"
     candidates = [
+        test_dataset_dir / "unseen_test_full_13774.csv",
+        test_dataset_dir / "unseen_test_full_13774.csv.gz",
         MODELS_DIR / "unseen_test_full_13774.csv.gz",
         MODELS_DIR / "unseen_test_full_13774.csv",
         APP_ROOT.parent / "unseen_test_full_13774.csv",

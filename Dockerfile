@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/ ./backend/
 COPY models/ ./models/
+COPY test_dataset/ ./test_dataset/
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
 COPY sample_request.json ./sample_request.json
 
