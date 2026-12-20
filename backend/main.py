@@ -135,6 +135,47 @@ class ActiveState:
         self.original_df = original_df
 
 
+def _load_default_dataset_state() -> ActiveState | None:
+    candidates = [
+        MODELS_DIR / "unseen_test_full_13774.csv.gz",
+        MODELS_DIR / "unseen_test_full_13774.csv",
+        APP_ROOT.parent / "unseen_test_full_13774.csv",
+    ]
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            raw_bytes = path.read_bytes()
+            raw_df = read_uploaded_dataframe(path.name, raw_bytes)
+            prepared, display_df, mode = prepare_dataset_for_scoring(
+                raw_df, bundle, DEFAULT_STORE, DEFAULT_DISPLAY_STORE
+            )
+            scored = _score_store(prepared)
+            orig_df = raw_df.copy()
+            if "Customer" in orig_df.columns:
+                orig_keys = normalize_customer_id(orig_df["Customer"])
+            elif "CUSTOMER_ID" in orig_df.columns:
+                orig_keys = normalize_customer_id(orig_df["CUSTOMER_ID"])
+            else:
+                orig_keys = pd.Series(
+                    [f"UPLOAD_{i + 1}" for i in range(len(orig_df))],
+                    index=orig_df.index,
+                )
+            orig_df.index = orig_keys.values
+            orig_df = orig_df[~orig_df.index.duplicated(keep="first")].reindex(scored.index)
+            return ActiveState(
+                store=scored,
+                display_store=display_df,
+                source_name="unseen_test_full_13774.csv",
+                mode=mode,
+                is_uploaded=True,
+                original_df=orig_df,
+            )
+        except Exception:
+            continue
+    return None
+
+
 def _load_initial_state() -> ActiveState:
     if ACTIVE_CACHE_PATH.exists():
         try:
@@ -149,6 +190,9 @@ def _load_initial_state() -> ActiveState:
             )
         except Exception:
             pass
+    default_state = _load_default_dataset_state()
+    if default_state is not None:
+        return default_state
     return ActiveState(
         store=DEFAULT_STORE,
         display_store=DEFAULT_DISPLAY_STORE,
@@ -162,44 +206,35 @@ active_state = _load_initial_state()
 
 
 def _risk_tier(prob: float) -> str:
-    if prob >= DECLINE_THRESHOLD:
-        return "Bad (>=20%)"
-    if prob >= REVIEW_THRESHOLD:
-        return "Manual Review (10–20%)"
-    return "Good (<10%)"
+    thr_pct = round(THRESHOLD * 100, 2)
+    if prob >= THRESHOLD:
+        return f"Bad (>={thr_pct}%)"
+    return f"Good (<{thr_pct}%)"
 
 
 def _policy_info(prob: float) -> dict[str, str]:
-    if prob >= DECLINE_THRESHOLD:
+    thr_pct = round(THRESHOLD * 100, 2)
+    if prob >= THRESHOLD:
         return {
             "tier_key": "high",
             "decision": "Bad",
-            "risk_tier": "Bad (>=20%)",
+            "risk_tier": f"Bad (>={thr_pct}%)",
             "recommended_action": "Decline credit or require full upfront payment.",
-        }
-    if prob >= REVIEW_THRESHOLD:
-        return {
-            "tier_key": "medium",
-            "decision": "Manual Review",
-            "risk_tier": "Manual Review (10–20%)",
-            "recommended_action": "Request extra income or ID verification before approval.",
         }
     return {
         "tier_key": "low",
         "decision": "Good",
-        "risk_tier": "Good (<10%)",
+        "risk_tier": f"Good (<{thr_pct}%)",
         "recommended_action": "Approve sale automatically.",
     }
 
 
 def _dataset_summary(state: ActiveState) -> dict[str, Any]:
     probs = state.store["RAW_RISK"].to_numpy()
-    low_mask = probs < REVIEW_THRESHOLD
-    med_mask = (probs >= REVIEW_THRESHOLD) & (probs < DECLINE_THRESHOLD)
-    high_mask = probs >= DECLINE_THRESHOLD
+    low_mask = probs < THRESHOLD
+    high_mask = probs >= THRESHOLD
 
     low_count = int(low_mask.sum())
-    med_count = int(med_mask.sum())
     high_count = int(high_mask.sum())
 
     good_ids = state.store.index[low_mask][:5].tolist()
@@ -227,12 +262,11 @@ def _dataset_summary(state: ActiveState) -> dict[str, Any]:
         "is_uploaded": state.is_uploaded,
         "total_customers": int(len(state.store)),
         "predicted_good": low_count,
-        "predicted_review": med_count,
+        "predicted_review": 0,
         "predicted_bad": high_count,
         "avg_risk_percent": round(float(probs.mean()) * 100, 2) if len(probs) else 0.0,
         "tiers": {
             "low": low_count,
-            "medium": med_count,
             "high": high_count,
         },
         "sample_customer_ids": {

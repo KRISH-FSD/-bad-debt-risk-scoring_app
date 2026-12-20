@@ -564,7 +564,7 @@ body {
 
 .hero-progress-labels {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
   text-align: center;
   gap: 4px;
@@ -988,7 +988,7 @@ body {
 
 .dataset-trio {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   align-items: center;
   margin: 12px 0 14px;
 }
@@ -2089,8 +2089,8 @@ body {
   }
 
   .hero-progress-labels {
-    grid-template-columns: auto 1fr auto;
-    font-size: clamp(0.49rem, 1.85vw, 0.61rem);
+    grid-template-columns: 1fr 1fr;
+    font-size: clamp(0.56rem, 2.2vw, 0.66rem);
     margin-bottom: 5px;
     white-space: nowrap;
   }

@@ -172,9 +172,15 @@ export default function App() {
       }
 
       const savedId = window.localStorage.getItem('creditshield_last_customer_id')
-      if (savedId && data.active_dataset?.total_customers > 0) {
-        setCustomerId(savedId)
-        await screenCustomer(savedId)
+      const fallbackId =
+        data.active_dataset?.preview_rows?.[0]?.customer_id ||
+        data.active_dataset?.sample_customer_ids?.bad_examples?.[0] ||
+        data.active_dataset?.sample_customer_ids?.good_examples?.[0]
+      const initialId = savedId || fallbackId
+
+      if (initialId && data.active_dataset?.total_customers > 0) {
+        setCustomerId(initialId)
+        await screenCustomer(initialId)
       }
     } catch {
       setErrorMsg('Cannot reach the CreditShield AI backend service. Please refresh or try again shortly.')
@@ -343,31 +349,26 @@ export default function App() {
     screenCustomer(customerId)
   }
 
-  const reviewPercent = health?.review_threshold ? health.review_threshold * 100 : 10
-  const declinePercent = health?.decline_threshold ? health.decline_threshold * 100 : 20
+  const thresholdPercent = health?.threshold_percent
+    ? Number(health.threshold_percent)
+    : health?.operating_threshold
+      ? Number((health.operating_threshold * 100).toFixed(2))
+      : 16.78
   const tierKey = prediction?.tier_key || (prediction?.is_bad ? 'high' : 'low')
 
-  // Equal-width 3-tier visual zones so labels sit strictly inside their threshold bounds
-  const reviewTickPos = 33.333
-  const declineTickPos = 66.667
+  // Equal-width 2-tier visual zones: [0, thresholdPercent] -> [0, 50%], [thresholdPercent, 100] -> [50%, 100%]
+  const thresholdTickPos = 50
   const riskFillWidth = (() => {
     if (!prediction) return 0
     const r = Math.min(100, Math.max(0, Number(prediction.risk_percent) || 0))
     if (r <= 0) return 0
-    if (r <= reviewPercent) {
-      return Math.max(2, (r / Math.max(0.1, reviewPercent)) * reviewTickPos)
-    }
-    if (r <= declinePercent) {
-      return (
-        reviewTickPos +
-        ((r - reviewPercent) / Math.max(0.1, declinePercent - reviewPercent)) *
-          (declineTickPos - reviewTickPos)
-      )
+    if (r <= thresholdPercent) {
+      return Math.max(2, (r / Math.max(0.1, thresholdPercent)) * thresholdTickPos)
     }
     return (
-      declineTickPos +
-      ((r - declinePercent) / Math.max(0.1, 100 - declinePercent)) *
-        (100 - declineTickPos)
+      thresholdTickPos +
+      ((r - thresholdPercent) / Math.max(0.1, 100 - thresholdPercent)) *
+        (100 - thresholdTickPos)
     )
   })()
 
@@ -995,26 +996,19 @@ export default function App() {
                     </button>
                   </div>
 
-                  {/* Robot visual slot (renders Bad, Manual Review, or Good prediction GIF with 3D pop-out) */}
+                  {/* Robot visual slot (renders Bad or Good prediction GIF with 3D pop-out) */}
                   <div className="hero-robot-slot">
                     {prediction && tierKey === 'high' && (
                       <img
                         src="/GIF%20PREDICTIONS/creditshield-bad.gif"
-                        alt="High default risk robot alert"
-                        className="hero-robot-gif"
-                      />
-                    )}
-                    {prediction && tierKey === 'medium' && (
-                      <img
-                        src="/GIF%20PREDICTIONS/manual-review.gif"
-                        alt="Manual review robot assessment"
+                        alt="Bad profile robot alert"
                         className="hero-robot-gif"
                       />
                     )}
                     {prediction && tierKey === 'low' && (
                       <img
                         src="/GIF%20PREDICTIONS/good-reaction.gif"
-                        alt="Low default risk robot approval"
+                        alt="Good profile robot approval"
                         className="hero-robot-gif"
                       />
                     )}
@@ -1031,14 +1025,14 @@ export default function App() {
                     {isHeroLoading ? (
                       <span className="skel-bar skel-metric" aria-hidden="true" />
                     ) : prediction ? (
-                      `${prediction.risk_percent}%`
+                      prediction.raw_risk.toFixed(3)
                     ) : (
                       '—'
                     )}
                   </div>
                   <div className="hero-metric-lbl">
                     <Activity size={13} />
-                    <span>Default risk</span>
+                    <span>Raw risk</span>
                   </div>
                 </div>
 
@@ -1063,7 +1057,7 @@ export default function App() {
                     {isBootLoading ? (
                       <span className="skel-bar skel-metric" aria-hidden="true" />
                     ) : (
-                      `${declinePercent}%`
+                      `${thresholdPercent}%`
                     )}
                   </div>
                   <div className="hero-metric-lbl">
@@ -1091,11 +1085,8 @@ export default function App() {
 
               <div className="hero-progress-wrap">
                 <div className="hero-progress-labels">
-                  <span>&lt;{reviewPercent}% Good</span>
-                  <span>
-                    {reviewPercent}–{declinePercent}% Manual Review
-                  </span>
-                  <span>&gt;={declinePercent}% Bad</span>
+                  <span>&lt;{thresholdPercent}% Good</span>
+                  <span>&gt;={thresholdPercent}% Bad</span>
                 </div>
                 <div className="hero-progress-track">
                   <div
@@ -1103,14 +1094,9 @@ export default function App() {
                     style={{ width: `${riskFillWidth}%` }}
                   />
                   <div
-                    className="hero-progress-tick review"
-                    style={{ left: `${reviewTickPos}%` }}
-                    title={`Manual Review threshold (${reviewPercent}%)`}
-                  />
-                  <div
                     className="hero-progress-tick decline"
-                    style={{ left: `${declineTickPos}%` }}
-                    title={`Bad threshold (${declinePercent}%)`}
+                    style={{ left: `${thresholdTickPos}%` }}
+                    title={`Operating threshold (${thresholdPercent}%)`}
                   />
                 </div>
               </div>
@@ -1275,12 +1261,6 @@ export default function App() {
                         {(dataset.tiers?.low ?? dataset.predicted_good ?? 0).toLocaleString()}
                       </div>
                       <div className="dataset-stat-lbl">Good</div>
-                    </div>
-                    <div className="dataset-stat">
-                      <div className="dataset-stat-val" style={{ color: '#c96f13' }}>
-                        {(dataset.tiers?.medium ?? dataset.predicted_review ?? 0).toLocaleString()}
-                      </div>
-                      <div className="dataset-stat-lbl">Review</div>
                     </div>
                     <div className="dataset-stat">
                       <div className="dataset-stat-val" style={{ color: '#d92648' }}>
