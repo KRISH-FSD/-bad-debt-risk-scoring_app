@@ -18,7 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from preprocessing import (
+    FEATURE_METADATA,
     build_category_decoders,
+    decode_all_customer_features,
     decode_customer_signals,
     normalize_customer_id,
     prepare_dataset_for_scoring,
@@ -32,6 +34,7 @@ FRONTEND_DIST = APP_ROOT / "frontend" / "dist"
 BUNDLE_PATH = MODELS_DIR / "bad_debt_model_bundle.joblib"
 CUSTOMERS_PATH = MODELS_DIR / "customers.csv.gz"
 MODEL_INFO_PATH = MODELS_DIR / "model_info.json"
+ACTIVE_CACHE_PATH = Path(__file__).resolve().parent / ".active_upload_cache.joblib"
 
 bundle: dict[str, Any] = joblib.load(BUNDLE_PATH)
 with open(MODEL_INFO_PATH, "r", encoding="utf-8") as f:
@@ -103,69 +106,118 @@ def _score_store(df: pd.DataFrame) -> pd.DataFrame:
     return scored
 
 
-def _build_synthetic_demo_store() -> pd.DataFrame:
-    empty_fallback = pd.DataFrame(columns=SELECTED_FEATURES)
-    prepared, _ = prepare_dataset_for_scoring(pd.DataFrame(SYNTHETIC_DEMO_ROWS), bundle, empty_fallback)
-    return _score_store(prepared)
+def _empty_store() -> tuple[pd.DataFrame, pd.DataFrame]:
+    empty_model_df = pd.DataFrame(columns=[*SELECTED_FEATURES, "RAW_RISK"])
+    empty_display_df = pd.DataFrame()
+    return empty_model_df, empty_display_df
 
 
-def _load_default_store() -> tuple[pd.DataFrame, str, str]:
-    if CUSTOMERS_PATH.exists():
-        df = pd.read_csv(CUSTOMERS_PATH, compression="gzip", dtype={"Customer": str}, low_memory=False)
-        df["Customer"] = normalize_customer_id(df["Customer"])
-        df = df.drop_duplicates(subset=["Customer"], keep="first").set_index("Customer")
-        return _score_store(df), "Built-in Test Dataset (customers.csv.gz)", "prebuilt"
-    return _build_synthetic_demo_store(), "Synthetic Demo Profiles (Upload .csv.gz / .csv for full batch)", "synthetic_demo"
-
-
-DEFAULT_STORE, DEFAULT_SOURCE_NAME, DEFAULT_MODE = _load_default_store()
+DEFAULT_STORE, DEFAULT_DISPLAY_STORE = _empty_store()
+DEFAULT_SOURCE_NAME = "No dataset uploaded"
+DEFAULT_MODE = "none"
 
 
 class ActiveState:
-    def __init__(self, store: pd.DataFrame, source_name: str, mode: str, is_uploaded: bool):
+    def __init__(
+        self,
+        store: pd.DataFrame,
+        display_store: pd.DataFrame,
+        source_name: str,
+        mode: str,
+        is_uploaded: bool,
+        original_df: pd.DataFrame | None = None,
+    ):
         self.store = store
+        self.display_store = display_store
         self.source_name = source_name
         self.mode = mode
         self.is_uploaded = is_uploaded
+        self.original_df = original_df
 
 
-active_state = ActiveState(
-    store=DEFAULT_STORE,
-    source_name=DEFAULT_SOURCE_NAME,
-    mode=DEFAULT_MODE,
-    is_uploaded=False,
-)
+def _load_initial_state() -> ActiveState:
+    if ACTIVE_CACHE_PATH.exists():
+        try:
+            cached = joblib.load(ACTIVE_CACHE_PATH)
+            return ActiveState(
+                store=cached["store"],
+                display_store=cached["display_store"],
+                source_name=cached["source_name"],
+                mode=cached["mode"],
+                is_uploaded=True,
+                original_df=cached.get("original_df"),
+            )
+        except Exception:
+            pass
+    return ActiveState(
+        store=DEFAULT_STORE,
+        display_store=DEFAULT_DISPLAY_STORE,
+        source_name=DEFAULT_SOURCE_NAME,
+        mode=DEFAULT_MODE,
+        is_uploaded=False,
+    )
+
+
+active_state = _load_initial_state()
 
 
 def _risk_tier(prob: float) -> str:
     if prob >= DECLINE_THRESHOLD:
-        return "High Risk (Decline)"
+        return "Bad (>=20%)"
     if prob >= REVIEW_THRESHOLD:
-        return "Medium Risk (Manual Review)"
-    return "Low Risk (Approve)"
+        return "Manual Review (10–20%)"
+    return "Good (<10%)"
+
+
+def _policy_info(prob: float) -> dict[str, str]:
+    if prob >= DECLINE_THRESHOLD:
+        return {
+            "tier_key": "high",
+            "decision": "Bad",
+            "risk_tier": "Bad (>=20%)",
+            "recommended_action": "Decline credit or require full upfront payment.",
+        }
+    if prob >= REVIEW_THRESHOLD:
+        return {
+            "tier_key": "medium",
+            "decision": "Manual Review",
+            "risk_tier": "Manual Review (10–20%)",
+            "recommended_action": "Request extra income or ID verification before approval.",
+        }
+    return {
+        "tier_key": "low",
+        "decision": "Good",
+        "risk_tier": "Good (<10%)",
+        "recommended_action": "Approve sale automatically.",
+    }
 
 
 def _dataset_summary(state: ActiveState) -> dict[str, Any]:
     probs = state.store["RAW_RISK"].to_numpy()
-    bad_mask = probs >= THRESHOLD
-    low_count = int((probs < REVIEW_THRESHOLD).sum())
-    med_count = int(((probs >= REVIEW_THRESHOLD) & (probs < DECLINE_THRESHOLD)).sum())
-    high_count = int((probs >= DECLINE_THRESHOLD).sum())
+    low_mask = probs < REVIEW_THRESHOLD
+    med_mask = (probs >= REVIEW_THRESHOLD) & (probs < DECLINE_THRESHOLD)
+    high_mask = probs >= DECLINE_THRESHOLD
 
-    good_ids = state.store.index[~bad_mask][:5].tolist()
-    bad_ids = state.store.index[bad_mask][:5].tolist()
+    low_count = int(low_mask.sum())
+    med_count = int(med_mask.sum())
+    high_count = int(high_mask.sum())
+
+    good_ids = state.store.index[low_mask][:5].tolist()
+    bad_ids = state.store.index[high_mask][:5].tolist()
     preview_rows = []
-    top_df = state.store.sort_values("RAW_RISK", ascending=False).head(15)
+    top_df = state.store.sort_values("RAW_RISK", ascending=False).head(25)
     for cid, row in top_df.iterrows():
         p = float(row["RAW_RISK"])
-        is_bad = p >= THRESHOLD
+        pol = _policy_info(p)
+        conf = (1.0 - p) * 100 if pol["tier_key"] == "low" else p * 100
         preview_rows.append({
             "customer_id": str(cid),
             "raw_risk": round(p, 4),
             "risk_percent": round(p * 100, 2),
-            "decision": "Bad Profile" if is_bad else "Good Profile",
-            "risk_tier": _risk_tier(p),
-            "confidence": round((p if is_bad else (1.0 - p)) * 100, 2),
+            "tier_key": pol["tier_key"],
+            "decision": pol["decision"],
+            "risk_tier": pol["risk_tier"],
+            "confidence": round(conf, 2),
             "actual_outcome": str(row["ACTUAL_OUTCOME"]) if "ACTUAL_OUTCOME" in row.index and pd.notna(row["ACTUAL_OUTCOME"]) else None,
         })
 
@@ -174,8 +226,9 @@ def _dataset_summary(state: ActiveState) -> dict[str, Any]:
         "mode": state.mode,
         "is_uploaded": state.is_uploaded,
         "total_customers": int(len(state.store)),
-        "predicted_good": int((~bad_mask).sum()),
-        "predicted_bad": int(bad_mask.sum()),
+        "predicted_good": low_count,
+        "predicted_review": med_count,
+        "predicted_bad": high_count,
         "avg_risk_percent": round(float(probs.mean()) * 100, 2) if len(probs) else 0.0,
         "tiers": {
             "low": low_count,
@@ -192,7 +245,7 @@ def _dataset_summary(state: ActiveState) -> dict[str, Any]:
 
 app = FastAPI(
     title="Bad Debt Risk Screening API",
-    description="Predicts customer bad-debt probability using Tuned LGBM (Top 50, Sigmoid Cal).",
+    description="Predicts customer bad-debt probability using the active serialized model bundle.",
     version="1.0.0",
 )
 
@@ -209,17 +262,83 @@ class PredictRequest(BaseModel):
     customer_id: str
 
 
+class ManualPredictRequest(BaseModel):
+    applicant_id: str = "Manual Applicant"
+    features: dict[str, Any]
+
+
+def _manual_schema_items() -> list[dict[str, Any]]:
+    tp = bundle["tree_preprocessor"]
+    num_cols = list(tp.transformers_[0][2])
+    num_stats = dict(zip(num_cols, tp.named_transformers_["num"].statistics_))
+    key_fields = {
+        "RISK_SCORE", "SCORE_CR22", "NO_SCORE", "DEFAULT_AMT",
+        "EMPLOYED_NO_MTHS", "NO_ADDRESS_AT_MONTHS", "NO_MONTHS_OLDEST_ACCOUNT",
+        "ENQUIRIES_6M", "ENQUIRIES_12M", "TOTAL_LOAN_AMT_CR22",
+        "LICENCE_AVAILABLE", "RESIDENTIAL", "DOC_TYPE", "VISA_TYPE",
+        "CD_OCCUPATION", "EMPLOYED_TYPE", "NO_STATUS_VCR183_CODE",
+    }
+    preferred_defaults = {
+        "DOC_TYPE": "AU Driver Licence",
+        "RESIDENTIAL": "Rented",
+        "VISA_TYPE": "Resident",
+        "LICENCE_AVAILABLE": "Driver Licence Check Yes",
+        "EMPLOYED_TYPE": "F",
+        "CD_OCCUPATION": "E",
+        "NO_STATUS_VCR183_CODE": "-",
+    }
+    items: list[dict[str, Any]] = []
+    for col in SELECTED_FEATURES:
+        label, category = FEATURE_METADATA.get(col, (col.replace("_", " ").title(), "Other"))
+        if col in CATEGORY_DECODERS:
+            options = CATEGORY_DECODERS[col]
+            default_val = preferred_defaults.get(col, options[0] if options else "Missing")
+            if default_val not in options and options:
+                default_val = options[0]
+            items.append({
+                "feature": col,
+                "label": label,
+                "category": category,
+                "type": "categorical",
+                "options": options,
+                "default_value": default_val,
+                "is_key": col in key_fields,
+            })
+        else:
+            med = float(num_stats.get(col, 0.0))
+            default_num = int(med) if med.is_integer() else round(med, 4)
+            items.append({
+                "feature": col,
+                "label": label,
+                "category": category,
+                "type": "number",
+                "options": None,
+                "default_value": default_num,
+                "is_key": col in key_fields,
+            })
+    return items
+
+
+MANUAL_SCHEMA = _manual_schema_items()
+MANUAL_DEFAULTS = {item["feature"]: item["default_value"] for item in MANUAL_SCHEMA}
+
+
+@app.get("/health")
+def root_health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "model_name": model_info["model_name"],
+        "model_name": bundle.get("model_name", model_info["model_name"]),
         "num_features": len(SELECTED_FEATURES),
         "operating_threshold": THRESHOLD,
         "threshold_percent": round(THRESHOLD * 100, 2),
         "review_threshold": REVIEW_THRESHOLD,
         "decline_threshold": DECLINE_THRESHOLD,
-        "test_metrics": model_info.get("test_metrics", {}),
+        "test_metrics": bundle.get("test_metrics", model_info.get("test_metrics", {})),
         "active_dataset": _dataset_summary(active_state),
     }
 
@@ -259,8 +378,21 @@ async def upload_dataset(file: UploadFile = File(...)) -> dict[str, Any]:
 
     try:
         raw_df = read_uploaded_dataframe(file.filename, raw_bytes)
-        prepared, mode = prepare_dataset_for_scoring(raw_df, bundle, DEFAULT_STORE)
+        prepared, display_df, mode = prepare_dataset_for_scoring(
+            raw_df, bundle, DEFAULT_STORE, DEFAULT_DISPLAY_STORE
+        )
         scored = _score_store(prepared)
+
+        # Keep exact original uploaded columns untouched, aligned to scored Customer ID index
+        orig_df = raw_df.copy()
+        if "Customer" in orig_df.columns:
+            orig_keys = normalize_customer_id(orig_df["Customer"])
+        elif "CUSTOMER_ID" in orig_df.columns:
+            orig_keys = normalize_customer_id(orig_df["CUSTOMER_ID"])
+        else:
+            orig_keys = pd.Series([f"UPLOAD_{i + 1}" for i in range(len(orig_df))], index=orig_df.index)
+        orig_df.index = orig_keys.values
+        orig_df = orig_df[~orig_df.index.duplicated(keep="first")].reindex(scored.index)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -268,10 +400,19 @@ async def upload_dataset(file: UploadFile = File(...)) -> dict[str, Any]:
 
     active_state = ActiveState(
         store=scored,
+        display_store=display_df,
         source_name=file.filename,
         mode=mode,
         is_uploaded=True,
+        original_df=orig_df,
     )
+    joblib.dump({
+        "store": scored,
+        "display_store": display_df,
+        "source_name": file.filename,
+        "mode": mode,
+        "original_df": orig_df,
+    }, ACTIVE_CACHE_PATH, compress=3)
     return {
         "message": f"Loaded and scored {len(scored):,} customers from {file.filename} ({mode} mode).",
         "dataset": _dataset_summary(active_state),
@@ -281,31 +422,40 @@ async def upload_dataset(file: UploadFile = File(...)) -> dict[str, Any]:
 @app.post("/api/reset-dataset")
 def reset_dataset() -> dict[str, Any]:
     global active_state
+    if ACTIVE_CACHE_PATH.exists():
+        ACTIVE_CACHE_PATH.unlink(missing_ok=True)
     active_state = ActiveState(
         store=DEFAULT_STORE,
+        display_store=DEFAULT_DISPLAY_STORE,
         source_name=DEFAULT_SOURCE_NAME,
         mode=DEFAULT_MODE,
         is_uploaded=False,
     )
     return {
-        "message": f"Reset to {DEFAULT_SOURCE_NAME}.",
+        "message": "Dataset cleared. Upload a .csv, .csv.gz, or .xlsx file to screen customers.",
         "dataset": _dataset_summary(active_state),
     }
 
 
 @app.post("/api/predict")
 def predict_customer(req: PredictRequest) -> dict[str, Any]:
+    if active_state.store.empty:
+        raise HTTPException(
+            status_code=400,
+            detail="No dataset uploaded yet. Please upload a .csv, .csv.gz, or .xlsx file first.",
+        )
+
     cid = normalize_customer_id(pd.Series([req.customer_id])).iloc[0]
     if not cid:
         raise HTTPException(status_code=400, detail="Please enter a Customer ID.")
 
     row = None
+    display_row = None
     found_in = active_state.source_name
+    decode_cats = active_state.mode in ("prebuilt", "id_lookup")
     if cid in active_state.store.index:
         row = active_state.store.loc[cid]
-    elif active_state.is_uploaded and cid in DEFAULT_STORE.index:
-        row = DEFAULT_STORE.loc[cid]
-        found_in = f"{DEFAULT_SOURCE_NAME} (fallback)"
+        display_row = active_state.display_store.loc[cid] if cid in active_state.display_store.index else row
 
     if row is None:
         raise HTTPException(
@@ -315,10 +465,14 @@ def predict_customer(req: PredictRequest) -> dict[str, Any]:
 
     if isinstance(row, pd.DataFrame):
         row = row.iloc[0]
+    if isinstance(display_row, pd.DataFrame):
+        display_row = display_row.iloc[0]
 
-    raw_risk = float(row["RAW_RISK"])
-    is_bad = raw_risk >= THRESHOLD
-    confidence = (raw_risk if is_bad else (1.0 - raw_risk)) * 100.0
+    # Run live model inference on the 50 selected features for this Customer ID
+    X_single = pd.DataFrame([row[SELECTED_FEATURES].to_dict()], columns=SELECTED_FEATURES)
+    raw_risk = float(bundle["model"].predict_proba(X_single)[0, 1])
+    pol = _policy_info(raw_risk)
+    confidence = ((1.0 - raw_risk) if pol["tier_key"] == "low" else raw_risk) * 100.0
     actual_outcome = (
         str(row["ACTUAL_OUTCOME"])
         if "ACTUAL_OUTCOME" in row.index and pd.notna(row["ACTUAL_OUTCOME"])
@@ -332,29 +486,175 @@ def predict_customer(req: PredictRequest) -> dict[str, Any]:
         "risk_percent": round(raw_risk * 100, 2),
         "threshold": round(THRESHOLD, 4),
         "threshold_percent": round(THRESHOLD * 100, 2),
-        "decision": "Bad Profile" if is_bad else "Good Profile",
-        "is_bad": is_bad,
-        "risk_tier": _risk_tier(raw_risk),
+        "review_threshold_percent": round(REVIEW_THRESHOLD * 100, 2),
+        "decline_threshold_percent": round(DECLINE_THRESHOLD * 100, 2),
+        "tier_key": pol["tier_key"],
+        "decision": pol["decision"],
+        "is_bad": pol["tier_key"] == "high",
+        "risk_tier": pol["risk_tier"],
+        "recommended_action": pol["recommended_action"],
         "confidence": round(confidence, 2),
         "actual_outcome": actual_outcome,
         "key_signals": decode_customer_signals(row, CATEGORY_DECODERS),
+        "all_features": decode_all_customer_features(display_row, CATEGORY_DECODERS, decode_cats=decode_cats),
+    }
+
+
+@app.get("/api/manual-schema")
+def get_manual_schema() -> dict[str, Any]:
+    return {"fields": MANUAL_SCHEMA}
+
+
+@app.post("/api/predict-manual")
+def predict_manual(req: ManualPredictRequest) -> dict[str, Any]:
+    raw_inputs = {**MANUAL_DEFAULTS, **(req.features or {})}
+
+    # Auto-derive consistent ratios if user left derived fields at defaults
+    def _num_val(k: str) -> float:
+        try:
+            return float(raw_inputs.get(k, 0.0))
+        except (TypeError, ValueError):
+            return float(MANUAL_DEFAULTS.get(k, 0.0))
+
+    if "SCORE_DIFF_CR22_RISK" not in (req.features or {}) or req.features.get("SCORE_DIFF_CR22_RISK") == MANUAL_DEFAULTS.get("SCORE_DIFF_CR22_RISK"):
+        raw_inputs["SCORE_DIFF_CR22_RISK"] = _num_val("SCORE_CR22") - _num_val("RISK_SCORE")
+    if "ENQUIRY_VELOCITY_6M_12M" not in (req.features or {}) or req.features.get("ENQUIRY_VELOCITY_6M_12M") == MANUAL_DEFAULTS.get("ENQUIRY_VELOCITY_6M_12M"):
+        raw_inputs["ENQUIRY_VELOCITY_6M_12M"] = _num_val("ENQUIRIES_6M") / (_num_val("ENQUIRIES_12M") + 1.0)
+    if "WORST_DIFF_24M_12M" not in (req.features or {}) or req.features.get("WORST_DIFF_24M_12M") == MANUAL_DEFAULTS.get("WORST_DIFF_24M_12M"):
+        raw_inputs["WORST_DIFF_24M_12M"] = _num_val("WORST_24M") - _num_val("WORST_12M")
+    if "VCR_13_24M" not in (req.features or {}) or req.features.get("VCR_13_24M") == MANUAL_DEFAULTS.get("VCR_13_24M"):
+        raw_inputs["VCR_13_24M"] = max(0.0, _num_val("NO_MONTHS_VCR226") - _num_val("NO_MONTHS_VCR221"))
+
+    upper_caps = bundle.get("upper_caps", {})
+    encoded_row: dict[str, float] = {}
+    display_dict: dict[str, Any] = {}
+
+    for col in SELECTED_FEATURES:
+        val = raw_inputs.get(col, MANUAL_DEFAULTS[col])
+        if col in CATEGORY_DECODERS:
+            cats = CATEGORY_DECODERS[col]
+            val_str = str(val) if val is not None else "Missing"
+            encoded_row[col] = float(cats.index(val_str)) if val_str in cats else -1.0
+            display_dict[col] = val_str
+        else:
+            try:
+                fval = float(val) if val != "" and val is not None else float(MANUAL_DEFAULTS[col])
+            except (TypeError, ValueError):
+                fval = float(MANUAL_DEFAULTS[col])
+            if col in upper_caps:
+                fval = min(fval, float(upper_caps[col]))
+            encoded_row[col] = fval
+            display_dict[col] = fval
+
+    X_single = pd.DataFrame([encoded_row], columns=SELECTED_FEATURES)
+    raw_risk = float(bundle["model"].predict_proba(X_single)[0, 1])
+    pol = _policy_info(raw_risk)
+    confidence = ((1.0 - raw_risk) if pol["tier_key"] == "low" else raw_risk) * 100.0
+
+    row_series = pd.Series(encoded_row)
+    display_series = pd.Series(display_dict)
+    applicant_label = (req.applicant_id or "Manual Applicant").strip() or "Manual Applicant"
+
+    return {
+        "customer_id": applicant_label,
+        "found_in": "Manual Entry Form",
+        "raw_risk": round(raw_risk, 4),
+        "risk_percent": round(raw_risk * 100, 2),
+        "threshold": round(THRESHOLD, 4),
+        "threshold_percent": round(THRESHOLD * 100, 2),
+        "review_threshold_percent": round(REVIEW_THRESHOLD * 100, 2),
+        "decline_threshold_percent": round(DECLINE_THRESHOLD * 100, 2),
+        "tier_key": pol["tier_key"],
+        "decision": pol["decision"],
+        "is_bad": pol["tier_key"] == "high",
+        "risk_tier": pol["risk_tier"],
+        "recommended_action": pol["recommended_action"],
+        "confidence": round(confidence, 2),
+        "actual_outcome": None,
+        "key_signals": decode_customer_signals(row_series, CATEGORY_DECODERS),
+        "all_features": decode_all_customer_features(display_series, CATEGORY_DECODERS, decode_cats=False),
+    }
+
+
+@app.get("/api/dataset-preview")
+def dataset_preview(offset: int = 0, limit: int = 50, q: str = "") -> dict[str, Any]:
+    """Return raw uploaded dataset rows and columns in tabular format (no model predictions)."""
+    df = active_state.original_df if active_state.original_df is not None else active_state.display_store
+    if df is None or df.empty:
+        raise HTTPException(status_code=400, detail="No uploaded dataset available to preview.")
+
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    query = q.strip().lower()
+
+    if query:
+        idx_match = df.index.astype(str).str.lower().str.contains(query, regex=False)
+        row_match = df.astype(str).apply(lambda col: col.str.lower().str.contains(query, regex=False)).any(axis=1)
+        filtered_df = df[idx_match | row_match]
+    else:
+        filtered_df = df
+
+    total_rows = int(len(df))
+    filtered_rows = int(len(filtered_df))
+    page_df = filtered_df.iloc[safe_offset : safe_offset + safe_limit].copy()
+
+    # Convert cleanly to JSON-safe strings/numbers without NaN/Inf errors
+    columns = [str(c) for c in page_df.columns]
+    records: list[dict[str, Any]] = []
+    for _, r in page_df.iterrows():
+        rec: dict[str, Any] = {}
+        for col in page_df.columns:
+            val = r[col]
+            if pd.isna(val):
+                rec[str(col)] = "—"
+            elif isinstance(val, (float, np.floating)):
+                fval = float(val)
+                if np.isinf(fval):
+                    rec[str(col)] = "—"
+                elif fval.is_integer():
+                    rec[str(col)] = int(fval)
+                else:
+                    rec[str(col)] = round(fval, 4)
+            elif isinstance(val, (int, np.integer)):
+                rec[str(col)] = int(val)
+            else:
+                rec[str(col)] = str(val)
+        records.append(rec)
+
+    return {
+        "source_name": active_state.source_name,
+        "total_rows": total_rows,
+        "filtered_rows": filtered_rows,
+        "total_columns": len(columns),
+        "offset": safe_offset,
+        "limit": safe_limit,
+        "columns": columns,
+        "rows": records,
     }
 
 
 @app.get("/api/export-scored")
 def export_scored_csv() -> StreamingResponse:
+    if active_state.store.empty:
+        raise HTTPException(status_code=400, detail="No dataset uploaded to export.")
     df = active_state.store.copy()
     probs = df["RAW_RISK"].to_numpy()
-    out = pd.DataFrame({
-        "Customer": df.index.astype(str),
-        "Default_Risk_Prob": np.round(probs, 4),
-        "Default_Risk_Percent": np.round(probs * 100, 2),
-        "Decision": np.where(probs >= THRESHOLD, "Bad Profile", "Good Profile"),
+
+    pred_cols = pd.DataFrame({
+        "Policy_Decision": [_policy_info(float(p))["decision"] for p in probs],
         "Risk_Tier": [_risk_tier(float(p)) for p in probs],
-        "Confidence_Percent": np.round(np.where(probs >= THRESHOLD, probs, 1.0 - probs) * 100, 2),
-    })
-    if "ACTUAL_OUTCOME" in df.columns:
-        out["Actual_Outcome"] = df["ACTUAL_OUTCOME"].values
+        "Default_Risk_Percent": np.round(probs * 100, 2),
+    }, index=df.index)
+
+    if active_state.original_df is not None:
+        base_df = active_state.original_df.reindex(df.index).copy()
+    else:
+        base_df = active_state.display_store.reindex(df.index).copy()
+        if "Customer" not in base_df.columns:
+            base_df.insert(0, "Customer", df.index.astype(str))
+
+    keep_cols = [c for c in base_df.columns if c not in pred_cols.columns]
+    out = pd.concat([pred_cols, base_df[keep_cols]], axis=1)
 
     buf = io.StringIO()
     out.to_csv(buf, index=False)
@@ -367,6 +667,7 @@ def export_scored_csv() -> StreamingResponse:
 
 
 if FRONTEND_DIST.exists():
+    FRONTEND_DIST_RESOLVED = FRONTEND_DIST.resolve()
     assets_dir = FRONTEND_DIST / "assets"
     if assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
@@ -375,7 +676,8 @@ if FRONTEND_DIST.exists():
     def serve_spa(full_path: str):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="API route not found.")
-        candidate = FRONTEND_DIST / full_path
-        if full_path and candidate.is_file():
-            return FileResponse(str(candidate))
+        if full_path:
+            candidate = (FRONTEND_DIST / full_path).resolve()
+            if candidate.is_relative_to(FRONTEND_DIST_RESOLVED) and candidate.is_file():
+                return FileResponse(str(candidate))
         return FileResponse(str(FRONTEND_DIST / "index.html"))
