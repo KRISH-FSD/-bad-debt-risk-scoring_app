@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
+  Award,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   Eye,
   FileSpreadsheet,
   Home,
+  Landmark,
   Layers,
   RotateCcw,
   Search,
@@ -385,6 +387,15 @@ export default function App() {
     setShowAllModal(true)
   }
 
+  const isBootLoading = !health && !errorMsg
+  const isHeroLoading = isBootLoading || loadingPredict
+  const renderSignalVal = (feature) =>
+    isHeroLoading ? (
+      <span className="skel-bar dark skel-val" aria-hidden="true" />
+    ) : (
+      signalVal(feature)
+    )
+
   const predAnimKey = prediction
     ? `${prediction.customer_id}-${prediction.raw_risk}`
     : ''
@@ -392,26 +403,77 @@ export default function App() {
   useGSAP(
     () => {
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      const tl = gsap.timeline({
-        defaults: { ease: 'power3.out', clearProps: 'transform,opacity' },
+      const mm = gsap.matchMedia()
+
+      mm.add('(min-width: 769px)', () => {
+        const tl = gsap.timeline({
+          defaults: { ease: 'power3.out', clearProps: 'transform,opacity' },
+        })
+        tl.from('.side-rail', { x: -24, opacity: 0, duration: 0.45 })
+          .from('.bento-topbar', { y: -16, opacity: 0, duration: 0.4 }, '-=0.3')
+          .from(
+            '.hero-card',
+            { y: 22, opacity: 0, scale: 0.985, duration: 0.5 },
+            '-=0.25'
+          )
+          .from(
+            '.right-stack .cream-card',
+            { y: 20, opacity: 0, duration: 0.45, stagger: 0.09 },
+            '-=0.35'
+          )
+          .from(
+            '.signals-bento .signal-group-card',
+            { y: 22, opacity: 0, duration: 0.42, stagger: 0.08 },
+            '-=0.3'
+          )
       })
-      tl.from('.side-rail', { x: -24, opacity: 0, duration: 0.45 })
-        .from('.bento-topbar', { y: -16, opacity: 0, duration: 0.4 }, '-=0.3')
-        .from(
-          '.hero-card',
-          { y: 22, opacity: 0, scale: 0.985, duration: 0.5 },
-          '-=0.25'
-        )
-        .from(
-          '.right-stack .cream-card',
-          { y: 20, opacity: 0, duration: 0.45, stagger: 0.09 },
-          '-=0.35'
-        )
-        .from(
-          '.signals-bento .signal-group-card',
-          { y: 22, opacity: 0, duration: 0.42, stagger: 0.08 },
-          '-=0.3'
-        )
+
+      mm.add('(max-width: 768px)', () => {
+        const tl = gsap.timeline({
+          defaults: { ease: 'power3.out', clearProps: 'transform,opacity' },
+        })
+        tl.from('.mobile-brand-shield', {
+          scale: 0.72,
+          rotate: -8,
+          opacity: 0,
+          duration: 0.42,
+          ease: 'back.out(1.7)',
+        })
+          .from(
+            '.bento-topbar .brand-text-wrap, .bento-topbar .topbar-meta',
+            { y: -10, opacity: 0, duration: 0.35, stagger: 0.06 },
+            '-=0.3'
+          )
+          .from(
+            '.hero-card',
+            { y: 26, scale: 0.96, opacity: 0, duration: 0.48 },
+            '-=0.22'
+          )
+          .from(
+            '.right-stack .cream-card',
+            { y: 20, scale: 0.97, opacity: 0, duration: 0.42, stagger: 0.09 },
+            '-=0.28'
+          )
+          .from(
+            '.signals-bento',
+            { y: 18, opacity: 0, duration: 0.38 },
+            '-=0.24'
+          )
+          .from(
+            '.signals-mobile-card',
+            {
+              y: 14,
+              scale: 0.93,
+              opacity: 0,
+              duration: 0.36,
+              stagger: 0.06,
+              ease: 'back.out(1.25)',
+            },
+            '-=0.22'
+          )
+      })
+
+      return () => mm.revert()
     },
     { scope: appFrameRef }
   )
@@ -419,7 +481,37 @@ export default function App() {
   useGSAP(
     () => {
       if (
+        (!isHeroLoading && !loadingUpload) ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
+        return
+      }
+      gsap.fromTo(
+        '.skel-pulse',
+        { opacity: 0.55, scale: 0.985 },
+        {
+          opacity: 1,
+          scale: 1,
+          duration: 0.75,
+          stagger: 0.08,
+          repeat: -1,
+          yoyo: true,
+          ease: 'sine.inOut',
+        }
+      )
+    },
+    {
+      scope: appFrameRef,
+      dependencies: [isHeroLoading, loadingUpload],
+      revertOnUpdate: true,
+    }
+  )
+
+  useGSAP(
+    () => {
+      if (
         !prediction ||
+        loadingPredict ||
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ) {
         return
@@ -436,10 +528,10 @@ export default function App() {
           '.hero-robot-gif',
           {
             y: 26,
-            scale: 0.84,
+            scale: 0.82,
             opacity: 0,
-            duration: 0.52,
-            ease: 'back.out(1.45)',
+            duration: 0.54,
+            ease: 'back.out(1.55)',
           },
           '-=0.32'
         )
@@ -455,7 +547,7 @@ export default function App() {
           '-=0.36'
         )
         .from(
-          '.signals-bento .signal-group-card',
+          '.signals-bento .signal-group-card, .signals-bento .signals-mobile-card',
           {
             y: 12,
             opacity: 0.4,
@@ -466,7 +558,97 @@ export default function App() {
           '-=0.25'
         )
     },
-    { scope: appFrameRef, dependencies: [predAnimKey] }
+    { scope: appFrameRef, dependencies: [predAnimKey, loadingPredict] }
+  )
+
+  useGSAP(
+    () => {
+      if (
+        !prediction ||
+        (tierKey !== 'low' && tierKey !== 'high') ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
+        return
+      }
+
+      const solidLetters = gsap.utils.toArray('.hero-letter.starts-solid')
+      const outlineLetters = gsap.utils.toArray('.hero-letter.starts-outline')
+      if (!solidLetters.length || !outlineLetters.length) return
+
+      const tl = gsap.timeline({
+        repeat: -1,
+        delay: 3.5,
+        repeatDelay: 3.5,
+      })
+
+      tl.to(
+        solidLetters,
+        {
+          '--fill-a': 0,
+          '--stroke-a': 1,
+          duration: 0.65,
+          ease: 'power2.inOut',
+        },
+        0
+      )
+        .to(
+          outlineLetters,
+          {
+            '--fill-a': 1,
+            '--stroke-a': 0,
+            duration: 0.65,
+            ease: 'power2.inOut',
+          },
+          0
+        )
+        .to(
+          outlineLetters,
+          {
+            scale: 1.06,
+            duration: 0.24,
+            yoyo: true,
+            repeat: 1,
+            ease: 'power2.out',
+          },
+          0.22
+        )
+        .to(
+          outlineLetters,
+          {
+            '--fill-a': 0,
+            '--stroke-a': 1,
+            duration: 0.65,
+            ease: 'power2.inOut',
+          },
+          '+=3.5'
+        )
+        .to(
+          solidLetters,
+          {
+            '--fill-a': 1,
+            '--stroke-a': 0,
+            duration: 0.65,
+            ease: 'power2.inOut',
+          },
+          '<'
+        )
+        .to(
+          solidLetters,
+          {
+            scale: 1.06,
+            duration: 0.24,
+            yoyo: true,
+            repeat: 1,
+            ease: 'power2.out',
+          },
+          '<0.22'
+        )
+    },
+    {
+      scope: appFrameRef,
+      dependencies: [predAnimKey, tierKey],
+      revertOnUpdate: true,
+    }
   )
 
   useGSAP(
@@ -669,25 +851,56 @@ export default function App() {
           {/* Top Dark Bento Header */}
           <header className="bento-topbar">
             <div className="brand">
-              <div>
+              <button
+                type="button"
+                className="mobile-brand-shield"
+                aria-label="CreditShield AI"
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              >
+                <ShieldCheck size={20} />
+              </button>
+              <span className="mobile-brand-divider" aria-hidden="true" />
+              <div className="brand-text-wrap">
                 <div className="brand-title">CreditShield AI</div>
                 <div className="brand-sub">Point-of-Sale Bad Debt Risk Screening</div>
+                <div className="mobile-brand-meta">
+                  {isBootLoading ? (
+                    <span className="skel-bar dark skel-meta" aria-hidden="true" />
+                  ) : health ? (
+                    `CatBoost · Accuracy ${((health.test_metrics?.Accuracy ?? 0.8881) * 100).toFixed(2)}%`
+                  ) : (
+                    'Backend offline'
+                  )}
+                </div>
               </div>
             </div>
 
           <div className="topbar-meta">
             <span className="topbar-model-text">
-              {health
-                ? `CatBoost · Accuracy ${((health.test_metrics?.Accuracy ?? 0.8881) * 100).toFixed(2)}%`
-                : 'Connecting model...'}
+              {isBootLoading ? (
+                <span className="skel-bar dark skel-meta" aria-hidden="true" />
+              ) : health ? (
+                `CatBoost · Accuracy ${((health.test_metrics?.Accuracy ?? 0.8881) * 100).toFixed(2)}%`
+              ) : (
+                'Backend offline'
+              )}
             </span>
             <span className="topbar-divider" />
             <div className={`topbar-status-pill ${dataset?.is_uploaded ? 'uploaded' : ''}`}>
               <Database size={14} />
-              <span>
-                {dataset?.total_customers > 0
+              <span className="topbar-status-desktop">
+                {isBootLoading
+                  ? 'Connecting...'
+                  : dataset?.total_customers > 0
                   ? `Uploaded: ${dataset.total_customers.toLocaleString()} customers`
                   : 'No dataset uploaded'}
+              </span>
+              <span className="topbar-status-mobile">
+                {isBootLoading
+                  ? 'Loading...'
+                  : dataset?.total_customers > 0
+                  ? `${dataset.total_customers.toLocaleString()} rows`
+                  : 'No file'}
               </span>
             </div>
           </div>
@@ -696,97 +909,118 @@ export default function App() {
         {/* Top Bento Row: Hero Card (left) + Lookup & Dataset Cards (right) */}
         <div className="bento-top-grid">
           {/* Left Hero Assessment Card */}
-          <section className={`hero-card ${prediction ? `tone-${tierKey}` : 'tone-idle'}`}>
+          <section
+            className={`hero-card ${
+              isHeroLoading ? 'tone-idle is-loading' : prediction ? `tone-${tierKey}` : 'tone-idle'
+            }`}
+          >
             <div className="hero-main-split">
-              <div className="hero-left">
-                <div className="hero-id-row">
-                  <span className="hero-customer-id mono">
-                    {prediction
-                      ? `Customer #${prediction.customer_id}`
-                      : 'Credit Risk Screening'}
-                  </span>
-                  {prediction?.actual_outcome && (
-                    <span
-                      className={`truth-pill ${
-                        prediction.actual_outcome.toLowerCase() === 'good'
-                          ? 'good'
-                          : 'bad'
-                      }`}
+              {isHeroLoading ? (
+                <>
+                  <div className="hero-left skel-pulse" aria-busy="true" aria-label="Loading credit assessment">
+                    <div className="skel-bar skel-id" />
+                    <div className="skel-bar skel-headline" />
+                    <div className="skel-bar skel-sub" />
+                    <div className="skel-bar skel-sub short" />
+                    <div className="skel-bar skel-pill" />
+                  </div>
+                  <div className="hero-robot-slot">
+                    <div className="skel-robot-orb skel-pulse" aria-hidden="true" />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="hero-left">
+                    <div className="hero-id-row">
+                      <span className="hero-customer-id mono">
+                        {prediction
+                          ? `Customer #${prediction.customer_id}`
+                          : 'Credit Risk Screening'}
+                      </span>
+                      {prediction?.actual_outcome && (
+                        <span
+                          className={`truth-pill ${
+                            prediction.actual_outcome.toLowerCase() === 'good'
+                              ? 'good'
+                              : 'bad'
+                          }`}
+                        >
+                          Ground Truth: {prediction.actual_outcome}
+                        </span>
+                      )}
+                    </div>
+
+                    <h1 className={`hero-headline ${prediction ? `is-${tierKey}` : ''}`}>
+                      {!prediction ? (
+                        'Ready to screen'
+                      ) : tierKey === 'low' ? (
+                        <>
+                          <span className="hero-letter starts-solid is-low">G</span>
+                          <span className="hero-letter starts-outline is-low">OO</span>
+                          <span className="hero-letter starts-solid is-low">D</span>{' '}
+                          <span className="hero-word-profile">PROFILE</span>
+                        </>
+                      ) : tierKey === 'high' ? (
+                        <>
+                          <span className="hero-letter starts-solid is-high">B</span>
+                          <span className="hero-letter starts-outline is-high">A</span>
+                          <span className="hero-letter starts-solid is-high">D</span>{' '}
+                          <span className="hero-word-profile">PROFILE</span>
+                        </>
+                      ) : (
+                        'MANUAL REVIEW'
+                      )}
+                    </h1>
+
+                    <p className="hero-subtitle">
+                      {prediction
+                        ? prediction.recommended_action || prediction.decision
+                        : 'Enter a Customer ID or upload a customer dataset on the right to evaluate point-of-sale bad debt risk.'}
+                    </p>
+
+                    <button
+                      type="button"
+                      className="hero-cta-pill"
+                      onClick={() => {
+                        if (prediction?.all_features?.length > 0) {
+                          openAllInfoModal()
+                        } else {
+                          setManualQuery('')
+                          setShowManualModal(true)
+                        }
+                      }}
                     >
-                      Ground Truth: {prediction.actual_outcome}
-                    </span>
-                  )}
-                </div>
+                      <span>{prediction ? 'View assessment' : 'Manual entry'}</span>
+                      <ArrowUpRight size={16} />
+                    </button>
+                  </div>
 
-                <h1 className={`hero-headline ${prediction ? `is-${tierKey}` : ''}`}>
-                  {!prediction ? (
-                    'Ready to screen'
-                  ) : tierKey === 'low' ? (
-                    <>
-                      <span className="hero-word-solid is-low">G</span>
-                      <span className="hero-word-outline is-low">OO</span>
-                      <span className="hero-word-solid is-low">D</span>{' '}
-                      <span className="hero-word-profile">PROFILE</span>
-                    </>
-                  ) : tierKey === 'high' ? (
-                    <>
-                      <span className="hero-word-solid is-high">B</span>
-                      <span className="hero-word-outline is-high">A</span>
-                      <span className="hero-word-solid is-high">D</span>{' '}
-                      <span className="hero-word-profile">PROFILE</span>
-                    </>
-                  ) : (
-                    'MANUAL REVIEW'
-                  )}
-                </h1>
-
-                <p className="hero-subtitle">
-                  {prediction
-                    ? prediction.recommended_action || prediction.decision
-                    : 'Enter a Customer ID or upload a customer dataset on the right to evaluate point-of-sale bad debt risk.'}
-                </p>
-
-                <button
-                  type="button"
-                  className="hero-cta-pill"
-                  onClick={() => {
-                    if (prediction?.all_features?.length > 0) {
-                      openAllInfoModal()
-                    } else {
-                      setManualQuery('')
-                      setShowManualModal(true)
-                    }
-                  }}
-                >
-                  <span>{prediction ? 'View assessment' : 'Manual entry'}</span>
-                  <ArrowUpRight size={16} />
-                </button>
-              </div>
-
-              {/* Robot visual slot (renders Bad, Manual Review, or Good prediction GIF with 3D pop-out) */}
-              <div className="hero-robot-slot">
-                {prediction && tierKey === 'high' && (
-                  <img
-                    src="/GIF%20PREDICTIONS/creditshield-bad.gif"
-                    alt="High default risk robot alert"
-                    className="hero-robot-gif"
-                  />
-                )}
-                {prediction && tierKey === 'medium' && (
-                  <img
-                    src="/GIF%20PREDICTIONS/manual-review.gif"
-                    alt="Manual review robot assessment"
-                    className="hero-robot-gif"
-                  />
-                )}
-                {prediction && tierKey === 'low' && (
-                  <img
-                    src="/GIF%20PREDICTIONS/good-reaction.gif"
-                    alt="Low default risk robot approval"
-                    className="hero-robot-gif"
-                  />
-                )}
-              </div>
+                  {/* Robot visual slot (renders Bad, Manual Review, or Good prediction GIF with 3D pop-out) */}
+                  <div className="hero-robot-slot">
+                    {prediction && tierKey === 'high' && (
+                      <img
+                        src="/GIF%20PREDICTIONS/creditshield-bad.gif"
+                        alt="High default risk robot alert"
+                        className="hero-robot-gif"
+                      />
+                    )}
+                    {prediction && tierKey === 'medium' && (
+                      <img
+                        src="/GIF%20PREDICTIONS/manual-review.gif"
+                        alt="Manual review robot assessment"
+                        className="hero-robot-gif"
+                      />
+                    )}
+                    {prediction && tierKey === 'low' && (
+                      <img
+                        src="/GIF%20PREDICTIONS/good-reaction.gif"
+                        alt="Low default risk robot approval"
+                        className="hero-robot-gif"
+                      />
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Bottom Frosted Metrics Strip */}
@@ -794,7 +1028,13 @@ export default function App() {
               <div className="hero-metrics-top">
                 <div className="hero-metric-item">
                   <div className={`hero-metric-val ${prediction ? `is-${tierKey}` : ''}`}>
-                    {prediction ? `${prediction.risk_percent}%` : '—'}
+                    {isHeroLoading ? (
+                      <span className="skel-bar skel-metric" aria-hidden="true" />
+                    ) : prediction ? (
+                      `${prediction.risk_percent}%`
+                    ) : (
+                      '—'
+                    )}
                   </div>
                   <div className="hero-metric-lbl">
                     <Activity size={13} />
@@ -804,7 +1044,13 @@ export default function App() {
 
                 <div className="hero-metric-item">
                   <div className="hero-metric-val">
-                    {prediction ? `${prediction.confidence}%` : '—'}
+                    {isHeroLoading ? (
+                      <span className="skel-bar skel-metric" aria-hidden="true" />
+                    ) : prediction ? (
+                      `${prediction.confidence}%`
+                    ) : (
+                      '—'
+                    )}
                   </div>
                   <div className="hero-metric-lbl">
                     <Layers size={13} />
@@ -814,7 +1060,11 @@ export default function App() {
 
                 <div className="hero-metric-item">
                   <div className="hero-metric-val">
-                    {declinePercent}%
+                    {isBootLoading ? (
+                      <span className="skel-bar skel-metric" aria-hidden="true" />
+                    ) : (
+                      `${declinePercent}%`
+                    )}
                   </div>
                   <div className="hero-metric-lbl">
                     <SlidersHorizontal size={13} />
@@ -883,6 +1133,16 @@ export default function App() {
                     </p>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="mobile-manual-link"
+                  onClick={() => {
+                    setManualQuery('')
+                    setShowManualModal(true)
+                  }}
+                >
+                  Manual entry +
+                </button>
               </div>
 
               <form className="search-pill-form" onSubmit={handleFormSubmit}>
@@ -915,7 +1175,7 @@ export default function App() {
                 </div>
               )}
 
-              <div style={{ marginTop: 12 }}>
+              <div className="desktop-manual-btn-wrap" style={{ marginTop: 12 }}>
                 <button
                   type="button"
                   className="btn-pill btn-cream-outline"
@@ -965,7 +1225,33 @@ export default function App() {
                 onChange={(e) => handleFileUpload(e.target.files?.[0])}
               />
 
-              {!(dataset && dataset.total_customers > 0) || loadingUpload ? (
+              {isBootLoading || loadingUpload ? (
+                <div className="dataset-skeleton-box skel-pulse" aria-busy="true" aria-label="Loading dataset summary">
+                  <div className="dataset-trio">
+                    <div className="dataset-stat">
+                      <div className="skel-bar skel-stat-num" />
+                      <div className="skel-bar skel-stat-lbl" />
+                    </div>
+                    <div className="dataset-stat">
+                      <div className="skel-bar skel-stat-num" />
+                      <div className="skel-bar skel-stat-lbl" />
+                    </div>
+                    <div className="dataset-stat">
+                      <div className="skel-bar skel-stat-num" />
+                      <div className="skel-bar skel-stat-lbl" />
+                    </div>
+                  </div>
+                  <div className="dataset-actions-2col">
+                    <div className="skel-bar skel-btn" />
+                    <div className="skel-bar skel-btn" />
+                  </div>
+                  <div className="dataset-skeleton-caption">
+                    {loadingUpload
+                      ? 'Processing & scoring uploaded dataset...'
+                      : 'Checking active dataset cache...'}
+                  </div>
+                </div>
+              ) : !(dataset && dataset.total_customers > 0) ? (
                 <div
                   className={`dataset-drop-compact ${dragging ? 'dragging' : ''}`}
                   onClick={() => fileInputRef.current?.click()}
@@ -1062,17 +1348,74 @@ export default function App() {
         {/* Bottom Dark Bento Section: Key Applicant Credit Signals */}
         <section className="signals-bento">
           <div className="signals-bento-head">
-            <h2 className="signals-bento-title">Key applicant credit signals</h2>
+            <h2 className="signals-bento-title">
+              <span className="signals-title-desktop">Key applicant credit signals</span>
+              <span className="signals-title-mobile">Credit signals</span>
+            </h2>
             {prediction?.all_features?.length > 0 && (
               <button
                 type="button"
                 className="btn-cream-pill"
                 onClick={openAllInfoModal}
               >
-                <span>View all information ({prediction.all_features.length})</span>
+                <span className="signals-cta-desktop">
+                  View all information ({prediction.all_features.length})
+                </span>
+                <span className="signals-cta-mobile">
+                  View all ({prediction.all_features.length})
+                </span>
                 <ArrowUpRight size={15} />
               </button>
             )}
+          </div>
+
+          {/* Mobile 2x2 Compact Signal Cards (hidden on desktop) */}
+          <div className="signals-mobile-grid">
+            <div className="signals-mobile-card">
+              <div className="signal-mobile-icon">
+                <Layers size={18} />
+              </div>
+              <div className="signal-mobile-meta">
+                <div className="signal-mobile-key">Risk score</div>
+                <div className="signal-mobile-val">{renderSignalVal('RISK_SCORE')}</div>
+              </div>
+            </div>
+
+            <div className="signals-mobile-card">
+              <div className="signal-mobile-icon">
+                <Landmark size={18} />
+              </div>
+              <div className="signal-mobile-meta">
+                <div className="signal-mobile-key">Bureau score</div>
+                <div className="signal-mobile-val">{renderSignalVal('SCORE_CR22')}</div>
+              </div>
+            </div>
+
+            <div className="signals-mobile-card">
+              <div className="signal-mobile-icon">
+                <Award size={18} />
+              </div>
+              <div className="signal-mobile-meta">
+                <div className="signal-mobile-key">Credit rating</div>
+                <div className="signal-mobile-val">{renderSignalVal('NO_SCORE')}</div>
+              </div>
+            </div>
+
+            <div className="signals-mobile-card">
+              <div className="signal-mobile-icon">
+                <Wallet size={18} />
+              </div>
+              <div className="signal-mobile-meta">
+                <div className="signal-mobile-key">Current default</div>
+                <div className={`signal-mobile-val ${!isHeroLoading && hasActiveDefault ? 'danger' : ''}`}>
+                  {isHeroLoading ? (
+                    <span className="skel-bar dark skel-val" aria-hidden="true" />
+                  ) : (
+                    currentDefaultVal
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="signals-3col">
@@ -1086,19 +1429,19 @@ export default function App() {
               <div className="signal-kv-list">
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Risk score</span>
-                  <span className="signal-kv-val">{signalVal('RISK_SCORE')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('RISK_SCORE')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Bureau score (CR22)</span>
-                  <span className="signal-kv-val">{signalVal('SCORE_CR22')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('SCORE_CR22')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Credit rating (CR21)</span>
-                  <span className="signal-kv-val">{signalVal('NO_SCORE')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('NO_SCORE')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Enquiries (12M)</span>
-                  <span className="signal-kv-val">{signalVal('ENQUIRIES_12M')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('ENQUIRIES_12M')}</span>
                 </div>
               </div>
             </div>
@@ -1113,21 +1456,25 @@ export default function App() {
               <div className="signal-kv-list">
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Current default</span>
-                  <span className={`signal-kv-val ${hasActiveDefault ? 'danger' : ''}`}>
-                    {currentDefaultVal}
+                  <span className={`signal-kv-val ${!isHeroLoading && hasActiveDefault ? 'danger' : ''}`}>
+                    {isHeroLoading ? (
+                      <span className="skel-bar dark skel-val" aria-hidden="true" />
+                    ) : (
+                      currentDefaultVal
+                    )}
                   </span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Loan exposure</span>
-                  <span className="signal-kv-val">{signalVal('TOTAL_LOAN_AMT_CR22')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('TOTAL_LOAN_AMT_CR22')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Oldest account</span>
-                  <span className="signal-kv-val">{signalVal('NO_MONTHS_OLDEST_ACCOUNT')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('NO_MONTHS_OLDEST_ACCOUNT')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Employment tenure</span>
-                  <span className="signal-kv-val">{signalVal('EMPLOYED_NO_MTHS')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('EMPLOYED_NO_MTHS')}</span>
                 </div>
               </div>
             </div>
@@ -1142,19 +1489,19 @@ export default function App() {
               <div className="signal-kv-list">
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Housing</span>
-                  <span className="signal-kv-val">{signalVal('RESIDENTIAL')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('RESIDENTIAL')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Time at address</span>
-                  <span className="signal-kv-val">{signalVal('NO_ADDRESS_AT_MONTHS')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('NO_ADDRESS_AT_MONTHS')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Document type</span>
-                  <span className="signal-kv-val">{signalVal('DOC_TYPE')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('DOC_TYPE')}</span>
                 </div>
                 <div className="signal-kv-row">
                   <span className="signal-kv-key">Residency</span>
-                  <span className="signal-kv-val">{signalVal('VISA_TYPE')}</span>
+                  <span className="signal-kv-val">{renderSignalVal('VISA_TYPE')}</span>
                 </div>
               </div>
             </div>
@@ -1198,7 +1545,7 @@ export default function App() {
               style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
             >
               <div className="modal-controls">
-                <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 10 }}>
+                <div className="manual-search-row">
                   <input
                     type="text"
                     className="manual-input mono"
@@ -1390,25 +1737,41 @@ export default function App() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(previewData?.rows || []).map((row, idx) => (
-                    <tr key={idx}>
-                      <td className="mono" style={{ color: '#64748b' }}>
-                        {previewOffset + idx + 1}
-                      </td>
-                      {(previewData?.columns || []).map((col) => (
-                        <td key={col}>{String(row[col] ?? '—')}</td>
+                  {previewLoading ? (
+                    Array.from({ length: 6 }).map((_, rIdx) => (
+                      <tr key={`skel-${rIdx}`} className="skel-row">
+                        {Array.from({
+                          length: Math.max(5, Math.min(8, (previewData?.columns?.length || 4) + 1)),
+                        }).map((__, cIdx) => (
+                          <td key={cIdx}>
+                            <span className="skel-bar skel-cell" aria-hidden="true" />
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  ) : (
+                    <>
+                      {(previewData?.rows || []).map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="mono" style={{ color: '#64748b' }}>
+                            {previewOffset + idx + 1}
+                          </td>
+                          {(previewData?.columns || []).map((col) => (
+                            <td key={col}>{String(row[col] ?? '—')}</td>
+                          ))}
+                        </tr>
                       ))}
-                    </tr>
-                  ))}
-                  {(!previewData?.rows || previewData.rows.length === 0) && (
-                    <tr>
-                      <td
-                        colSpan={(previewData?.columns?.length || 0) + 1}
-                        style={{ textAlign: 'center', padding: 24, color: '#64748b' }}
-                      >
-                        No matching rows found in the uploaded dataset.
-                      </td>
-                    </tr>
+                      {(!previewData?.rows || previewData.rows.length === 0) && (
+                        <tr>
+                          <td
+                            colSpan={(previewData?.columns?.length || 0) + 1}
+                            style={{ textAlign: 'center', padding: 24, color: '#64748b' }}
+                          >
+                            No matching rows found in the uploaded dataset.
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   )}
                 </tbody>
               </table>
