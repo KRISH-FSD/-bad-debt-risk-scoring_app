@@ -171,17 +171,7 @@ export default function App() {
         setManualValues(initVals)
       }
 
-      const savedId = window.localStorage.getItem('creditshield_last_customer_id')
-      const fallbackId =
-        data.active_dataset?.preview_rows?.[0]?.customer_id ||
-        data.active_dataset?.sample_customer_ids?.bad_examples?.[0] ||
-        data.active_dataset?.sample_customer_ids?.good_examples?.[0]
-      const initialId = savedId || fallbackId
-
-      if (initialId && data.active_dataset?.total_customers > 0) {
-        setCustomerId(initialId)
-        await screenCustomer(initialId)
-      }
+      window.localStorage.removeItem('creditshield_last_customer_id')
     } catch {
       setErrorMsg('Cannot reach the CreditShield AI backend service. Please refresh or try again shortly.')
     }
@@ -311,15 +301,10 @@ export default function App() {
       }
       setDataset(data.dataset)
       setUploadMsg(data.message)
-
-      const firstUploadedId =
-        data.dataset?.preview_rows?.[0]?.customer_id ||
-        data.dataset?.sample_customer_ids?.bad_examples?.[0] ||
-        data.dataset?.sample_customer_ids?.good_examples?.[0]
-
-      if (firstUploadedId) {
-        await screenCustomer(firstUploadedId)
-      }
+      setPrediction(null)
+      setCustomerId('')
+      window.localStorage.removeItem('creditshield_last_customer_id')
+      customerInputRef.current?.focus()
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -996,8 +981,15 @@ export default function App() {
                     </button>
                   </div>
 
-                  {/* Robot visual slot (renders Bad or Good prediction GIF with 3D pop-out) */}
+                  {/* Robot visual slot (renders Waiting, Bad, or Good prediction GIF with 3D pop-out) */}
                   <div className="hero-robot-slot">
+                    {!prediction && (
+                      <img
+                        src="/GIF%20PREDICTIONS/waiting.gif"
+                        alt="Waiting to screen customer robot"
+                        className="hero-robot-gif"
+                      />
+                    )}
                     {prediction && tierKey === 'high' && (
                       <img
                         src="/GIF%20PREDICTIONS/creditshield-bad.gif"
