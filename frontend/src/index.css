@@ -819,6 +819,60 @@ body {
 }
 
 /* Dataset Card Stats & Dropzone */
+@property --drop-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes spinDropBorder {
+  to {
+    --drop-angle: 360deg;
+  }
+}
+
+@keyframes dropGlowPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(150, 72, 35, 0.14), 0 6px 16px -8px rgba(150, 72, 35, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.14), 0 10px 26px -6px rgba(150, 72, 35, 0.34);
+  }
+}
+
+@keyframes dropIconFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes manualBtnPulse {
+  0%,
+  100% {
+    border-color: rgba(150, 72, 35, 0.35);
+    box-shadow: 0 4px 12px -6px rgba(150, 72, 35, 0.2);
+  }
+  50% {
+    border-color: rgba(150, 72, 35, 0.78);
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12), 0 8px 20px -6px rgba(150, 72, 35, 0.32);
+  }
+}
+
+@keyframes manualBtnSweep {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  45%,
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
 .dataset-drop-compact {
   border: 1.5px dashed #d5c3b1;
   background: rgba(255, 255, 255, 0.75);
@@ -826,13 +880,98 @@ body {
   padding: 14px 14px;
   text-align: center;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: all 0.18s ease;
+}
+
+.dataset-drop-compact.is-attention {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(#fffdf9, #fffaf4) padding-box,
+    conic-gradient(
+      from var(--drop-angle),
+      rgba(213, 195, 177, 0.4) 0deg,
+      rgba(150, 72, 35, 0.92) 70deg,
+      #e0894f 115deg,
+      rgba(213, 195, 177, 0.4) 170deg,
+      rgba(150, 72, 35, 0.75) 260deg,
+      rgba(213, 195, 177, 0.4) 360deg
+    ) border-box;
+  animation:
+    spinDropBorder 4.2s linear infinite,
+    dropGlowPulse 2.4s ease-in-out infinite;
 }
 
 .dataset-drop-compact:hover,
 .dataset-drop-compact.dragging {
   border-color: var(--accent-cognac);
   background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.dataset-drop-compact.is-attention:hover,
+.dataset-drop-compact.is-attention.dragging {
+  background:
+    linear-gradient(#ffffff, #fffdf9) padding-box,
+    conic-gradient(
+      from var(--drop-angle),
+      var(--accent-cognac) 0deg,
+      #e0894f 120deg,
+      var(--accent-cognac) 240deg,
+      #e0894f 360deg
+    ) border-box;
+}
+
+.drop-icon-pill {
+  width: 34px;
+  height: 34px;
+  margin: 0 auto 7px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: #f5e6d8;
+  color: var(--accent-cognac);
+  animation: dropIconFloat 2.2s ease-in-out infinite;
+}
+
+.btn-manual-cta {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 42px;
+  padding: 9px 16px;
+  background: #ffffff;
+  border: 1.5px solid rgba(150, 72, 35, 0.45);
+  color: var(--accent-cognac);
+  font-size: 0.84rem;
+  font-weight: 700;
+  position: relative;
+  overflow: hidden;
+  animation: manualBtnPulse 2.5s ease-in-out infinite;
+}
+
+.btn-manual-cta::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(246, 176, 127, 0.28), transparent);
+  pointer-events: none;
+  animation: manualBtnSweep 3.2s ease-in-out infinite;
+}
+
+.btn-manual-cta:hover {
+  background: var(--accent-cognac);
+  border-color: var(--accent-cognac);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dataset-drop-compact.is-attention,
+  .drop-icon-pill,
+  .btn-manual-cta,
+  .btn-manual-cta::after {
+    animation: none;
+  }
 }
 
 .dataset-drop-title {
@@ -1551,7 +1690,6 @@ body {
 .mobile-brand-divider,
 .mobile-brand-meta,
 .topbar-status-mobile,
-.mobile-manual-link,
 .signals-title-mobile,
 .signals-cta-mobile,
 .signals-mobile-grid {
@@ -2003,23 +2141,37 @@ body {
     overflow-wrap: anywhere;
   }
 
-  .mobile-manual-link {
-    display: inline-flex;
-    align-items: center;
-    background: transparent;
-    border: none;
-    color: var(--accent-cognac);
-    font-family: inherit;
-    font-size: clamp(0.64rem, 2.4vw, 0.76rem);
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    padding: 3px 2px;
+  .dataset-drop-compact.is-attention {
+    padding: 12px 12px;
+    border-radius: 16px;
   }
 
-  .desktop-manual-btn-wrap {
-    display: none;
+  .drop-icon-pill {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 5px;
+    border-radius: 10px;
+  }
+
+  .drop-icon-pill svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .dataset-drop-title {
+    font-size: clamp(0.74rem, 2.7vw, 0.84rem);
+  }
+
+  .dataset-drop-sub {
+    font-size: clamp(0.62rem, 2.2vw, 0.72rem);
+  }
+
+  .btn-manual-cta {
+    width: 100%;
+    margin-top: 9px;
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: clamp(0.74rem, 2.7vw, 0.82rem);
   }
 
   .search-pill-form {
